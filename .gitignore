@@ -1,0 +1,12 @@
+build/bin
+node_modules
+frontend/dist
+frontend/wailsjs/go
+.DS_Store
+*.exe
+*.app
+.idea/
+*.log
+_wails_scaffold/
+.gocache/
+third_party/wails-v2/

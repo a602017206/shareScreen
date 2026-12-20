@@ -1,0 +1,20 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "shareScreen",
+  "outputfilename": "shareScreen",
+  "frontend:install": "npm install",
+  "frontend:build": "npm run build",
+  "frontend:dev:watcher": "npm run dev",
+  "frontend:dev:serverUrl": "auto",
+  "author": {
+    "name": "shareScreen",
+    "email": ""
+  },
+  "info": {
+    "companyName": "shareScreen",
+    "productName": "局域网键鼠共享",
+    "productVersion": "0.1.0",
+    "copyright": "Copyright 2026",
+    "comments": "局域网键鼠共享与跨机拖拽"
+  }
+}
