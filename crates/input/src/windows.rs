@@ -559,8 +559,7 @@ unsafe extern "system" fn raw_input_wnd_proc(
                 {
                     let raw = &*(buf.as_ptr().cast::<RAWINPUT>());
                     // `RIM_TYPEMOUSE == 0` 且相对移动（非 MOUSE_MOVE_ABSOLUTE）。
-                    if raw.header.dwType == 0
-                        && (raw.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE as u16) == 0
+                    if raw.header.dwType == 0 && (raw.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE) == 0
                     {
                         let dx = f64::from(raw.data.mouse.lLastX);
                         let dy = f64::from(raw.data.mouse.lLastY);
@@ -705,8 +704,8 @@ unsafe extern "system" fn keyboard_hook_proc(
     if (down || up)
         && let Some(code) = from_windows_vk(info.vkCode as u16)
     {
-        // SAFETY: 查询当前光标位置用于辅助上下文。
         let mut pt = POINT { x: 0, y: 0 };
+        // SAFETY: `pt` 是栈上有效分配的 `POINT`，`GetCursorPos` 仅写入该结构体。
         unsafe {
             let _ = GetCursorPos(&raw mut pt);
         }
