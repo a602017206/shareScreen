@@ -205,6 +205,7 @@ pub fn write_clipboard_text(text: &str) -> Result<(), CaptureError> {
 }
 
 /// 将 4 字节 BGRA 缓冲就地转换为 RGBA（用于 macOS/Windows 原生帧缓冲）。
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(crate) fn bgra_to_rgba_rows(
     src: &[u8],
     width: usize,

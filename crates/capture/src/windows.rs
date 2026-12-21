@@ -3,7 +3,8 @@ use std::ptr::{copy_nonoverlapping, null_mut};
 use sharescreen_proto::DisplayInfo;
 use windows_sys::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CAPTUREBLT, CreateCompatibleBitmap, CreateCompatibleDC,
-    DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC, SRCCOPY, SelectObject,
+    DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, RGBQUAD, ReleaseDC, SRCCOPY,
+    SelectObject,
 };
 use windows_sys::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData,
@@ -66,7 +67,12 @@ pub fn capture_display(display: &DisplayInfo) -> Result<CapturedFrame, CaptureEr
                 biClrUsed: 0,
                 biClrImportant: 0,
             },
-            bmiColors: [Default::default()],
+            bmiColors: [RGBQUAD {
+                rgbBlue: 0,
+                rgbGreen: 0,
+                rgbRed: 0,
+                rgbReserved: 0,
+            }],
         };
 
         let w_usize = usize::try_from(width).unwrap_or(0);
