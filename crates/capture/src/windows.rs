@@ -26,7 +26,7 @@ pub fn capture_display(display: &DisplayInfo) -> Result<CapturedFrame, CaptureEr
     }
 
     // SAFETY: 基于 `screen_dc` 创建兼容内存 DC 与位图，并在返回前清理全部 GDI 句柄。
-    let result = unsafe {
+    unsafe {
         let mem_dc = CreateCompatibleDC(screen_dc);
         if mem_dc.is_null() {
             ReleaseDC(null_mut(), screen_dc);
@@ -107,9 +107,7 @@ pub fn capture_display(display: &DisplayInfo) -> Result<CapturedFrame, CaptureEr
                 rgba,
             })
         }
-    };
-
-    result
+    }
 }
 
 pub fn read_clipboard_text() -> Option<String> {
