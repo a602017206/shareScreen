@@ -16,9 +16,9 @@ jobs:
       matrix:
         include:
           - platform: macos-latest
-            args: ""
+            args: "--config src-tauri/tauri.ci.conf.json"
           - platform: windows-latest
-            args: ""
+            args: "--config src-tauri/tauri.ci.conf.json"
 
     runs-on: ${{ matrix.platform }}
     steps:
@@ -30,9 +30,11 @@ jobs:
           cache: npm
           cache-dependency-path: ui/package-lock.json
 
-      - name: Install UI dependencies
+      - name: Build UI assets
         working-directory: ui
-        run: npm ci
+        run: |
+          npm ci
+          npm run build
 
       - uses: dtolnay/rust-toolchain@stable
 

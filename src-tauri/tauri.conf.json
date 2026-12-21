@@ -3,7 +3,7 @@
   "productName": "局域网键鼠共享",
   "mainBinaryName": "sharescreen",
   "version": "0.4.0",
-  "identifier": "com.sharescreen.app",
+  "identifier": "com.sharescreen.desktop",
   "build": {
     "beforeDevCommand": "npm --prefix ui run dev",
     "beforeBuildCommand": "npm --prefix ui run build",

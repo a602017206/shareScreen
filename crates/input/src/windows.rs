@@ -340,7 +340,7 @@ fn virtual_desktop_bounds() -> (f64, f64, f64, f64) {
     }
 }
 
-const fn win_mouse_button(button: MouseButton, down: bool) -> (u32, u32) {
+fn win_mouse_button(button: MouseButton, down: bool) -> (u32, u32) {
     match (button, down) {
         (MouseButton::Left, true) => (MOUSEEVENTF_LEFTDOWN, 0),
         (MouseButton::Left, false) => (MOUSEEVENTF_LEFTUP, 0),
