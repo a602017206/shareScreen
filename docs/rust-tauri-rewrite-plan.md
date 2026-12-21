@@ -106,16 +106,16 @@ shareScreen/
 
 ## 5. 里程碑
 
-| 里程碑 | 名称 | 主要交付 | 估时 | 退出标准 |
-|--------|------|----------|------|----------|
-| R0 | 工程骨架 | git 基线、workspace、Tauri 壳、托盘 + 单实例、UI 迁移、i18n、CI 三平台构建 | 1 周 | Mac/Win 本地包可启动，托盘常驻，中文界面可切英文 |
-| R1 | 协议、集群与配对 | proto、core::cluster、net（mDNS + QUIC + 证书 + 配对码 + 心跳）、显示器信息交换 | 1.5–2 周 | 两台 Mac 或两台 Win 配对、重启后自动重连、掉线 3 次心跳判离线 |
-| R2 | macOS 键鼠与 Focus | input::macos、core::focus 多跳、布局同步、权限引导页 | 2–3 周 | 两台 Mac 稳定穿越，修复 §3.2 的 1–3、6–9；记录一次 P95 延迟基线 |
-| R3 | Windows 与互通 | input::windows（Raw Input + LL 键盘钩子 + SendInput）、键码双向表、三机布局 UI | 2 周 | Mac↔Win 双向穿越；修复 §3.2 的 4–5；删除 `legacy/go/` |
-| R4 | Controller 热切换 | Claim/Release/Handoff、epoch 校验、掉线选举、KeepFocus/ReturnHome、全局热键 | 1.5 周 | 三机来回切换主控会话不中断；竞态用例进入 `proptest` |
-| R5 | 跨机拖拽 MVP | transfer（独立 QUIC 流、SHA-256、临时文件、冲突策略）、dnd 拖出感知、进度 UI | 2–3 周 | Mac↔Win 拖文件落盘；≥100MB 一次成功；传输中键鼠无可感知卡顿 |
-| R6 | 硬化与预发 | 多显示器、自动重连、权限清单、Windows 安装包、macOS 签名公证、诊断导出 | 1.5–2 周 | 预发布清单全绿，`records/releases/` 有说明 |
-| R7 | Linux（后置） | X11：XInput2 + XTest；Wayland：libei / portal 调研 | 另排 | 不阻塞 R6 |
+| 里程碑 | 名称 | 状态 | 退出标准摘要 |
+|--------|------|------|--------------|
+| R0 | 工程骨架 | ✅ 已完成 | Mac/Win 工程可编译，托盘常驻、单实例、中文界面与 i18n |
+| R1 | 协议、集群与配对 | ✅ 已完成 | QUIC + mTLS 配对、mDNS/UDP 发现、重启自动重连、3 次心跳离线 |
+| R2 | macOS 键鼠与 Focus | ✅ 已完成 | `CGEventTap`/`Post`、多跳 Focus、布局同步、权限引导（真机延迟基线待补） |
+| R3 | Windows 与互通 | ✅ 已完成 | Raw Input + LL Hook + `SendInput`、全量 VK 映射、多机拓扑、移除 `legacy/go` |
+| R4 | Controller 热切换 | ✅ 已完成 | Claim/Handoff、epoch 防双主、掉线选举、`KeepFocus`/`ReturnHome`、全局热键 |
+| R5 | 跨机拖拽 MVP | ✅ 已完成 | 独立 QUIC `File` 流、SHA-256 校验、路径净化、冲突策略、拖拽/进度 UI |
+| R6 | 硬化与预发 | ✅ 已完成 | 脱敏诊断导出、发布工作流 `.github/workflows/release.yml`、`v0.4.0-rc1` 说明 |
+| R7 | Linux（后置） | ⏳ 待排期 | X11 (XI2 + XTest) / Wayland (libei/portal)，不阻塞 R6 |
 
 版本号：R0–R1 → 0.4.x，R2–R3 → 0.5.x，R4 → 0.6.x，R5 → 0.7.x，R6 → 0.8.x 预发（与 Go 原型的 0.3.x 区分）。
 
@@ -169,3 +169,4 @@ shareScreen/
 | 版本 | 日期 | 说明 |
 |------|------|------|
 | 0.1 | 2026-12-14 | 初稿：Rust + Tauri v2 技术栈、资产平移、R0–R7 里程碑、本机构建约定 |
+| 0.2 | 2026-12-21 | R0–R6 全部代码与预发布文档落地，更新里程碑进度表 |

@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "主窗口最小权限集：仅开放核心窗口与 IPC 通信。",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

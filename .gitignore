@@ -1,12 +1,21 @@
-build/bin
-node_modules
-frontend/dist
-frontend/wailsjs/go
+# Rust / Cargo
+target/
+**/*.rs.bk
+
+# Frontend / Node
+node_modules/
+ui/dist/
+ui/.vite/
+
+# Tauri
+src-tauri/gen/
+src-tauri/target/
+
+# OS & IDE
 .DS_Store
-*.exe
-*.app
 .idea/
 *.log
-_wails_scaffold/
-.gocache/
-third_party/wails-v2/
+*.exe
+*.app
+*.dmg
+*.msi

@@ -1,0 +1,15 @@
+[package]
+name = "sharescreen-dnd"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints.rust]
+# 仅平台拖拽适配层局部放开 unsafe（R5 对接 Win32 OLE/COM 与 macOS AppKit）。
+unsafe_code = "allow"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
