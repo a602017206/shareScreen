@@ -72,6 +72,7 @@ pub struct RemoteCoordinator {
     clipboard_enabled: AtomicBool,
     clipboard_seq: AtomicU64,
     last_clipboard_hash: AtomicU64,
+    runtime: tokio::runtime::Handle,
     shutdown: CancellationToken,
 }
 
@@ -105,6 +106,7 @@ impl RemoteCoordinator {
             clipboard_enabled: AtomicBool::new(true),
             clipboard_seq: AtomicU64::new(1),
             last_clipboard_hash: AtomicU64::new(0),
+            runtime: tokio::runtime::Handle::current(),
             shutdown: shutdown.clone(),
         });
 
@@ -218,7 +220,7 @@ impl RemoteCoordinator {
         }
         let abr_coord = self.clone();
         let peer_owned = peer_id.to_owned();
-        tokio::spawn(async move {
+        self.runtime.spawn(async move {
             abr_coord.viewer_abr_loop(peer_owned, abr_stop).await;
         });
 
@@ -403,7 +405,7 @@ impl RemoteCoordinator {
         let sessions = self.sessions.clone();
         let displays = self.displays.clone();
         let target_peer = peer_id.to_owned();
-        tokio::spawn(async move {
+        self.runtime.spawn(async move {
             let Ok(mut send) = sessions.open_remote_stream(&target_peer).await else {
                 warn!(peer_id = %target_peer, "打开远程桌面推流通道失败");
                 return;

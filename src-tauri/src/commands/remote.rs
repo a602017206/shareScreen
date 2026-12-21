@@ -19,7 +19,7 @@ pub fn get_remote_status(node: State<'_, Arc<Node>>) -> RemoteDesktopStatus {
 /// # Errors
 /// 目标设备不在线或发送开启信令失败时返回 [`UiError`]。
 #[tauri::command]
-pub fn start_remote_desktop(
+pub async fn start_remote_desktop(
     node: State<'_, Arc<Node>>,
     peer_id: String,
     display_id: Option<u32>,

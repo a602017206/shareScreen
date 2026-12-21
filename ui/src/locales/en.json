@@ -65,7 +65,7 @@
   "devices.handoff": "Handoff",
   "devices.remote": "Remote",
   "devices.direct_title": "Manual / Tailscale Direct Pairing",
-  "devices.direct_hint": "Tailscale does not forward mDNS/UDP broadcasts. Enter a Tailscale IP (100.x.y.z) or MagicDNS hostname to pair and save for reconnect.",
+  "devices.direct_hint": "Tailscale does not forward mDNS/UDP broadcasts. Enter a Tailscale IP (100.x.y.z) or MagicDNS hostname to pair. If Mac -> Windows times out, allow inbound UDP 17890 in Windows Firewall (or connect from Windows; once connected, both directions work).",
   "devices.direct_host": "IP / Hostname",
   "devices.direct_port": "Port",
   "devices.direct_action": "Direct Pair",

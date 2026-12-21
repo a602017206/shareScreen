@@ -65,7 +65,7 @@
   "devices.handoff": "移交主控",
   "devices.remote": "远程桌面",
   "devices.direct_title": "手动直连 / Tailscale 跨网配对",
-  "devices.direct_hint": "Tailscale 虚拟局域网不转发组播，可输入对端 Tailscale IP（如 100.x.y.z）或 MagicDNS 主机名直连并保存重连地址。",
+  "devices.direct_hint": "Tailscale 虚拟局域网不转发组播，可输入对端 Tailscale IP（如 100.x.y.z）或 MagicDNS 主机名直连并保存重连地址。若 Mac 连 Windows 超时，请在 Windows 防火墙放行 UDP 17890（或直接从 Windows 端发起连接，连上后双向通用）。",
   "devices.direct_host": "IP / 主机名",
   "devices.direct_port": "端口",
   "devices.direct_action": "直连配对",
