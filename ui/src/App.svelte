@@ -107,7 +107,7 @@
     pairingExpiry: 0,
     inputPermission: '',
     inputEnabled: false,
-    focusPolicy: 'keepFocus',
+    focusPolicy: 'returnHome',
     claimHotkey: 'CommandOrControl+Shift+S',
   })
 

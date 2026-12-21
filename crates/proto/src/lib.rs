@@ -97,10 +97,10 @@ impl DisplayInfo {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum FocusSwitchPolicy {
-    /// 保持当前焦点机不变，仅切换输入主控来源（默认）。
-    #[default]
+    /// 保持当前焦点机不变，仅切换输入主控来源。
     KeepFocus,
-    /// 热切换主控后将焦点拉回新主控本机。
+    /// 热切换主控后将焦点拉回新主控本机（默认，避免夺取主控后本机鼠标被锁到对端）。
+    #[default]
     ReturnHome,
 }
 

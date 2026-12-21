@@ -57,7 +57,7 @@ pub async fn pick_download_dir(
 /// # Errors
 /// 文件列表为空或路径无效时返回 [`UiError`]。
 #[tauri::command]
-pub fn send_files_to_device(
+pub async fn send_files_to_device(
     app: AppHandle,
     node: State<'_, Arc<Node>>,
     device_id: String,

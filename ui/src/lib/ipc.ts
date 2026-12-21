@@ -46,7 +46,7 @@ export function formatIpcError(err: unknown): string {
 
 let previewLocale = 'zh-CN'
 let previewLayout: LayoutMap = {}
-let previewPolicy: FocusSwitchPolicy = 'keepFocus'
+let previewPolicy: FocusSwitchPolicy = 'returnHome'
 let previewHotkey = 'CommandOrControl+Shift+S'
 
 export async function getAppInfo(): Promise<AppInfo> {

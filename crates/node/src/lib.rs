@@ -79,6 +79,7 @@ pub struct Node {
     dispatch_tx: mpsc::Sender<DispatchAction>,
     input_wanted: AtomicBool,
     input_running: AtomicBool,
+    runtime: tokio::runtime::Handle,
     on_change: Arc<Notify>,
     shutdown: CancellationToken,
 }
@@ -177,6 +178,7 @@ impl Node {
             dispatch_tx,
             input_wanted: AtomicBool::new(false),
             input_running: AtomicBool::new(false),
+            runtime: tokio::runtime::Handle::current(),
             on_change: on_change.clone(),
             shutdown,
         });
@@ -922,7 +924,7 @@ impl Node {
         let target_id = device_id.to_owned();
         let node = self.clone();
 
-        tokio::spawn(async move {
+        self.runtime.spawn(async move {
             for file_path in valid_paths {
                 let cb_node = node.clone();
                 let cb: ProgressCallback = Box::new(move |prog| {
