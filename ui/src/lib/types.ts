@@ -4,7 +4,7 @@
 
 export type Locale = 'zh-CN' | 'en'
 
-export type Tab = 'overview' | 'devices' | 'layout' | 'transfers' | 'settings'
+export type Tab = 'overview' | 'devices' | 'layout' | 'transfers' | 'remote' | 'settings'
 
 export type ConflictPolicy = 'rename' | 'overwrite' | 'skip'
 
@@ -94,4 +94,51 @@ export interface DisplayInfo {
 export interface UiError {
   code: string
   message: string
+}
+
+export type RemoteQualityPreset = 'auto' | 'high' | 'balanced' | 'low'
+
+export type MouseButton = 'Left' | 'Right' | 'Middle' | 'X1' | 'X2'
+
+export type RemoteInputEvent =
+  | { MoveAbs: { display_id: number; norm_x_milli: number; norm_y_milli: number } }
+  | {
+      Button: {
+        display_id: number
+        norm_x_milli: number
+        norm_y_milli: number
+        button: MouseButton
+        down: boolean
+      }
+    }
+  | { Wheel: { delta_x: number; delta_y: number } }
+  | { Key: { code: string; down: boolean } }
+
+export interface RemoteDesktopStatus {
+  active: boolean
+  peerId: string
+  peerName: string
+  displayId: number
+  displays: DisplayInfo[]
+  width: number
+  height: number
+  fps: number
+  quality: number
+  preset: RemoteQualityPreset
+  kbps: number
+  rttMs: number
+  clipboardSync: boolean
+}
+
+export interface RemoteFrameUi {
+  peerId: string
+  displayId: number
+  width: number
+  height: number
+  srcWidth: number
+  srcHeight: number
+  quality: number
+  kbps: number
+  rttMs: number
+  dataBase64: string
 }

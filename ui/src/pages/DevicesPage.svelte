@@ -15,8 +15,10 @@
     onBeginPair: () => void
     onCancelPair: () => void
     onPairDevice: (deviceId: string, code: string) => Promise<boolean>
+    onPairDirect: (host: string, port: number, code: string) => Promise<boolean>
     onConnectDevice: (deviceId: string) => void
     onHandoffController: (deviceId: string) => void
+    onOpenRemote: (deviceId: string) => void
   }
 
   let {
@@ -29,12 +31,17 @@
     onBeginPair,
     onCancelPair,
     onPairDevice,
+    onPairDirect,
     onConnectDevice,
     onHandoffController,
+    onOpenRemote,
   }: Props = $props()
 
   let selectedId = $state('')
   let pairCodeInput = $state('')
+  let directHost = $state('')
+  let directPort = $state(17890)
+  let directCode = $state('')
 
   let others = $derived(devices.filter((d) => !d.isSelf))
   let isController = $derived(cluster.controllerId === cluster.selfId)
@@ -44,6 +51,14 @@
     const ok = await onPairDevice(selectedId, pairCodeInput.trim())
     if (ok) {
       pairCodeInput = ''
+    }
+  }
+
+  async function handleDirectSubmit(): Promise<void> {
+    if (!directHost.trim() || directPort <= 0 || directCode.trim().length < 4) return
+    const ok = await onPairDirect(directHost.trim(), Number(directPort), directCode.trim())
+    if (ok) {
+      directCode = ''
     }
   }
 </script>
@@ -101,6 +116,15 @@
               {t('devices.connect')}
             </button>
           {/if}
+          {#if d.connected}
+            <button
+              class="btn small"
+              disabled={busy}
+              onclick={() => onOpenRemote(d.deviceId)}
+            >
+              {t('devices.remote')}
+            </button>
+          {/if}
           {#if isController && d.connected && d.deviceId !== cluster.controllerId}
             <button
               class="btn small"
@@ -131,3 +155,29 @@
     </div>
   {/if}
 {/if}
+
+<div class="direct-pair-box">
+  <h3>{t('devices.direct_title')}</h3>
+  <p class="hint">{t('devices.direct_hint')}</p>
+  <div class="direct-pair-form">
+    <label>
+      <span>{t('devices.direct_host')}</span>
+      <input bind:value={directHost} placeholder="100.64.0.2 / mac.ts.net" />
+    </label>
+    <label class="port-field">
+      <span>{t('devices.direct_port')}</span>
+      <input type="number" min="1" max="65535" bind:value={directPort} />
+    </label>
+    <label class="code-field">
+      <span>{t('devices.pair_code')}</span>
+      <input bind:value={directCode} maxlength="6" placeholder="123456" />
+    </label>
+    <button
+      class="btn primary"
+      disabled={busy || !directHost.trim() || directPort <= 0 || directCode.trim().length < 4}
+      onclick={() => void handleDirectSubmit()}
+    >
+      {t('devices.direct_action')}
+    </button>
+  </div>
+</div>

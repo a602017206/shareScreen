@@ -16,6 +16,10 @@ import type {
   FocusSwitchPolicy,
   LayoutMap,
   PlatformStatus,
+  RemoteDesktopStatus,
+  RemoteFrameUi,
+  RemoteInputEvent,
+  RemoteQualityPreset,
   Side,
   TransferProgress,
   TransferSettings,
@@ -325,5 +329,99 @@ export async function onNativeFileDrop(handler: (paths: string[]) => void): Prom
     if (event.payload.type === 'drop' && event.payload.paths.length > 0) {
       handler(event.payload.paths)
     }
+  })
+}
+
+export async function pairDirect(host: string, port: number, code: string): Promise<string> {
+  if (!isTauriRuntime()) {
+    return 'preview-direct'
+  }
+  return invoke<string>('pair_direct', { host, port, code })
+}
+
+export async function getRemoteStatus(): Promise<RemoteDesktopStatus> {
+  if (!isTauriRuntime()) {
+    return {
+      active: false,
+      peerId: '',
+      peerName: '',
+      displayId: 0,
+      displays: [],
+      width: 0,
+      height: 0,
+      fps: 0,
+      quality: 0,
+      preset: 'auto',
+      kbps: 0,
+      rttMs: 0,
+      clipboardSync: true,
+    }
+  }
+  return invoke<RemoteDesktopStatus>('get_remote_status')
+}
+
+export async function startRemoteDesktop(
+  peerId: string,
+  displayId: number | null,
+  preset: RemoteQualityPreset,
+): Promise<RemoteDesktopStatus> {
+  if (!isTauriRuntime()) {
+    throw { code: 'NOT_IMPLEMENTED', message: '浏览器预览模式不支持远程桌面推流。' }
+  }
+  return invoke<RemoteDesktopStatus>('start_remote_desktop', { peerId, displayId, preset })
+}
+
+export async function adjustRemoteDesktop(
+  displayId: number | null,
+  preset: RemoteQualityPreset | null,
+): Promise<RemoteDesktopStatus> {
+  if (!isTauriRuntime()) {
+    return getRemoteStatus()
+  }
+  return invoke<RemoteDesktopStatus>('adjust_remote_desktop', { displayId, preset })
+}
+
+export async function stopRemoteDesktop(): Promise<RemoteDesktopStatus> {
+  if (!isTauriRuntime()) {
+    return getRemoteStatus()
+  }
+  return invoke<RemoteDesktopStatus>('stop_remote_desktop')
+}
+
+export async function sendRemoteInput(event: RemoteInputEvent): Promise<void> {
+  if (!isTauriRuntime()) {
+    return
+  }
+  await invoke<void>('send_remote_input', { event })
+}
+
+export async function setClipboardSync(enabled: boolean): Promise<RemoteDesktopStatus> {
+  if (!isTauriRuntime()) {
+    const st = await getRemoteStatus()
+    return { ...st, clipboardSync: enabled }
+  }
+  return invoke<RemoteDesktopStatus>('set_clipboard_sync', { enabled })
+}
+
+export async function hasScreenCapturePermission(): Promise<boolean> {
+  if (!isTauriRuntime()) {
+    return true
+  }
+  return invoke<boolean>('has_screen_capture_permission')
+}
+
+export async function requestScreenCapturePermission(): Promise<boolean> {
+  if (!isTauriRuntime()) {
+    return true
+  }
+  return invoke<boolean>('request_screen_capture_permission')
+}
+
+export async function onRemoteFrame(handler: (frame: RemoteFrameUi) => void): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {}
+  }
+  return listen<RemoteFrameUi>('remote:frame', (ev) => {
+    handler(ev.payload)
   })
 }

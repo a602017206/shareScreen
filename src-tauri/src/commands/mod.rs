@@ -3,4 +3,5 @@
 pub mod app;
 pub mod cluster;
 pub mod layout;
+pub mod remote;
 pub mod transfer;

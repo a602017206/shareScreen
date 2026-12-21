@@ -4,6 +4,7 @@
 
 pub mod frame;
 pub mod input;
+pub mod remote;
 pub mod transfer;
 
 use std::collections::BTreeMap;
@@ -32,6 +33,8 @@ pub enum StreamKind {
     Input = 2,
     /// 跨机文件传输流（R5 启用）。
     File = 3,
+    /// 远程桌面视频帧流。
+    RemoteDesktop = 4,
 }
 
 impl StreamKind {
@@ -48,6 +51,7 @@ impl StreamKind {
             1 => Some(Self::Control),
             2 => Some(Self::Input),
             3 => Some(Self::File),
+            4 => Some(Self::RemoteDesktop),
             _ => None,
         }
     }
@@ -146,6 +150,26 @@ pub enum ControlMessage {
     },
     /// 跨机拖拽取消信令。
     DragCancel { source_id: String },
+    /// 请求开启远程桌面屏幕推流。
+    RemoteStart {
+        display_id: u32,
+        max_width: u16,
+        fps: u8,
+        quality: u8,
+    },
+    /// 动态调整远程桌面推流参数（多显示器切换 / 自适应码率）。
+    RemoteAdjust {
+        display_id: u32,
+        max_width: u16,
+        fps: u8,
+        quality: u8,
+    },
+    /// 停止远程桌面屏幕推流。
+    RemoteStop,
+    /// 远程桌面窗口内鼠标/键盘事件回传。
+    RemoteInput(crate::remote::RemoteInputEvent),
+    /// 双向剪贴板文本同步。
+    ClipboardSync { seq: u64, text: String },
     /// 周期心跳探活。
     Heartbeat { ts_unix_secs: i64 },
     /// 心跳应答。

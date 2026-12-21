@@ -63,6 +63,11 @@ pub fn run() {
                 .map_err(|err| -> Box<dyn std::error::Error> { Box::new(err) })?;
             app.manage(node.clone());
 
+            let frame_handle = app.handle().clone();
+            node.set_remote_frame_handler(std::sync::Arc::new(move |frame| {
+                let _ = frame_handle.emit("remote:frame", frame);
+            }));
+
             let hotkey = node.cluster_status().claim_hotkey;
             if let Err(err) = register_claim_shortcut(app.handle(), &hotkey) {
                 warn!(error = %err, "初始注册全局热键失败，可稍后在设置页调整");
@@ -109,6 +114,7 @@ pub fn run() {
             commands::cluster::begin_pairing,
             commands::cluster::cancel_pairing,
             commands::cluster::pair_with_device,
+            commands::cluster::pair_direct,
             commands::cluster::connect_device,
             commands::cluster::claim_controller,
             commands::cluster::handoff_controller,
@@ -126,6 +132,14 @@ pub fn run() {
             commands::transfer::get_transfer_settings,
             commands::transfer::set_conflict_policy,
             commands::transfer::reveal_transfer_file,
+            commands::remote::get_remote_status,
+            commands::remote::start_remote_desktop,
+            commands::remote::adjust_remote_desktop,
+            commands::remote::stop_remote_desktop,
+            commands::remote::send_remote_input,
+            commands::remote::set_clipboard_sync,
+            commands::remote::has_screen_capture_permission,
+            commands::remote::request_screen_capture_permission,
         ]);
 
     if let Err(err) = builder.run(tauri::generate_context!()) {

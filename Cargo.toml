@@ -4,6 +4,7 @@ members = [
     "crates/core",
     "crates/net",
     "crates/input",
+    "crates/capture",
     "crates/transfer",
     "crates/dnd",
     "crates/node",
@@ -47,6 +48,7 @@ sharescreen-proto = { path = "crates/proto" }
 sharescreen-core = { path = "crates/core" }
 sharescreen-net = { path = "crates/net" }
 sharescreen-input = { path = "crates/input" }
+sharescreen-capture = { path = "crates/capture" }
 sharescreen-dnd = { path = "crates/dnd" }
 sharescreen-transfer = { path = "crates/transfer" }
 sharescreen-node = { path = "crates/node" }

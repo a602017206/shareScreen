@@ -2,6 +2,8 @@
 //!
 //! 约束：`src-tauri` 只依赖本 crate，不直接触碰底层网络或平台捕获细节。
 
+pub mod remote;
+
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -17,6 +19,7 @@ use sharescreen_net::discovery::DiscoveryService;
 use sharescreen_net::identity::IdentityStore;
 use sharescreen_net::session::SessionManager;
 use sharescreen_proto::input::{InputEvent, InputKind};
+use sharescreen_proto::remote::{RemoteDesktopStatus, RemoteInputEvent, RemoteQualityPreset};
 use sharescreen_proto::transfer::{ConflictPolicy, TransferProgress, TransferState};
 use sharescreen_proto::{
     AppInfo, ClusterSnapshot, ControlMessage, DEFAULT_PORT, DeviceSummary, DisplayInfo,
@@ -27,6 +30,8 @@ use thiserror::Error;
 use tokio::sync::{Notify, mpsc};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
+
+use crate::remote::{RemoteCoordinator, RemoteFrameUiHandler};
 
 /// 本地捕获回调向异步发送任务投递动作的有界队列长度。
 const CAPTURE_DISPATCH_CAPACITY: usize = 512;
@@ -69,6 +74,7 @@ pub struct Node {
     displays: Vec<DisplayInfo>,
     discovery: DiscoveryService,
     sessions: Arc<SessionManager>,
+    remote: Arc<RemoteCoordinator>,
     transfers: Arc<RwLock<BTreeMap<String, TransferProgress>>>,
     dispatch_tx: mpsc::Sender<DispatchAction>,
     input_wanted: AtomicBool,
@@ -146,6 +152,13 @@ impl Node {
 
         let (dispatch_tx, dispatch_rx) = mpsc::channel(CAPTURE_DISPATCH_CAPACITY);
         let shutdown = CancellationToken::new();
+        let remote = RemoteCoordinator::start(
+            sessions.clone(),
+            input.clone(),
+            displays.clone(),
+            on_change.clone(),
+            shutdown.clone(),
+        );
 
         let node = Arc::new(Self {
             config_path,
@@ -159,6 +172,7 @@ impl Node {
             displays,
             discovery,
             sessions: sessions.clone(),
+            remote,
             transfers: Arc::new(RwLock::new(BTreeMap::new())),
             dispatch_tx,
             input_wanted: AtomicBool::new(false),
@@ -224,6 +238,83 @@ impl Node {
     #[must_use]
     pub fn on_change(&self) -> Arc<Notify> {
         self.on_change.clone()
+    }
+
+    /// 注册远程桌面视频帧渲染回调（供桌面壳向前端推送画面）。
+    pub fn set_remote_frame_handler(&self, handler: RemoteFrameUiHandler) {
+        self.remote.set_frame_handler(handler);
+    }
+
+    /// 返回当前远程桌面状态快照。
+    #[must_use]
+    pub fn remote_status(&self) -> RemoteDesktopStatus {
+        self.remote.status()
+    }
+
+    /// 请求观看指定在线设备的远程桌面。
+    ///
+    /// # Errors
+    /// 目标设备离线、未配对或发送控制指令失败时返回 [`NodeError`]。
+    pub fn start_remote_desktop(
+        &self,
+        peer_id: &str,
+        display_id: Option<u32>,
+        preset: RemoteQualityPreset,
+    ) -> Result<RemoteDesktopStatus, NodeError> {
+        let cluster = self
+            .cluster
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let member = cluster
+            .members()
+            .into_iter()
+            .find(|m| m.device_id == peer_id)
+            .ok_or_else(|| NodeError::InvalidArgument("目标设备未连接或不在集群中".to_owned()))?;
+        drop(cluster);
+        self.remote
+            .start_viewer(peer_id, &member.name, member.displays, display_id, preset)
+    }
+
+    /// 切换远程桌面目标显示器或画质档位。
+    ///
+    /// # Errors
+    /// 当前未处于远程桌面会话时返回 [`NodeError`]。
+    pub fn adjust_remote_desktop(
+        &self,
+        display_id: Option<u32>,
+        preset: Option<RemoteQualityPreset>,
+    ) -> Result<RemoteDesktopStatus, NodeError> {
+        self.remote.adjust_viewer(display_id, preset)
+    }
+
+    /// 停止当前远程桌面会话。
+    pub fn stop_remote_desktop(&self) -> RemoteDesktopStatus {
+        self.remote.stop_viewer()
+    }
+
+    /// 发送远程桌面窗口内鼠标/键盘事件到被控端。
+    ///
+    /// # Errors
+    /// 远程桌面未连接或发送失败时返回 [`NodeError`]。
+    pub fn send_remote_input(&self, event: RemoteInputEvent) -> Result<(), NodeError> {
+        self.remote.send_input(event)
+    }
+
+    /// 开启或关闭跨机剪贴板文本同步。
+    pub fn set_clipboard_sync(&self, enabled: bool) -> RemoteDesktopStatus {
+        self.remote.set_clipboard_sync(enabled)
+    }
+
+    /// 检查本机是否具备系统屏幕录制权限。
+    #[must_use]
+    pub fn has_screen_capture_permission(&self) -> bool {
+        sharescreen_capture::has_screen_capture_permission()
+    }
+
+    /// 请求本机系统屏幕录制权限。
+    #[must_use]
+    pub fn request_screen_capture_permission(&self) -> bool {
+        sharescreen_capture::request_screen_capture_permission()
     }
 
     /// 停止本地捕获、全部后台发现、自动重连与 QUIC 会话任务。
@@ -409,13 +500,17 @@ impl Node {
                 .or_insert_with(|| DeviceSummary {
                     device_id: trusted.device_id.clone(),
                     name: trusted.name.clone(),
-                    host: String::new(),
-                    port: 0,
+                    host: trusted.last_host.clone().unwrap_or_default(),
+                    port: trusted.last_port.unwrap_or(0),
                     os: String::new(),
                     online: is_conn,
                     trusted: true,
                     connected: is_conn,
-                    source: String::new(),
+                    source: if trusted.last_host.is_some() {
+                        "direct".to_owned()
+                    } else {
+                        String::new()
+                    },
                     fingerprint: trusted.fingerprint.clone(),
                     is_self: false,
                 });
@@ -464,33 +559,79 @@ impl Node {
         self.sessions
             .connect(&target.host, target.port, Some(trimmed))
             .await?;
-        self.sync_member_screens();
-        let snap = self
-            .layout
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .sync_snapshot();
-        self.sessions.broadcast_layout(&snap);
+        self.after_connect_sync();
         Ok(())
     }
 
-    /// 主动连接已配对信任的在线设备。
+    /// 通过手动输入的 IP / Tailscale MagicDNS 主机名与端口直连配对。
     ///
     /// # Errors
-    /// 设备未发现、尚未配对或 QUIC 拨号失败时返回 [`NodeError`]。
+    /// 地址为空、端口无效、配对码无效或 QUIC 连接失败时返回 [`NodeError`]。
+    pub async fn pair_direct(
+        &self,
+        host: &str,
+        port: u16,
+        code: &str,
+    ) -> Result<String, NodeError> {
+        let trimmed_host = host.trim();
+        if trimmed_host.is_empty() {
+            return Err(NodeError::InvalidArgument(
+                "请输入对端 IP 或 Tailscale 主机名".to_owned(),
+            ));
+        }
+        if port == 0 {
+            return Err(NodeError::InvalidArgument("请输入有效端口号".to_owned()));
+        }
+        let trimmed_code = code.trim();
+        if trimmed_code.len() < 4 {
+            return Err(NodeError::InvalidArgument("请输入有效的配对码".to_owned()));
+        }
+        let device_id = self
+            .sessions
+            .connect(trimmed_host, port, Some(trimmed_code))
+            .await?;
+        self.after_connect_sync();
+        Ok(device_id)
+    }
+
+    /// 主动连接已配对信任的在线设备（支持局域网发现与 Tailscale/直连历史地址回退）。
+    ///
+    /// # Errors
+    /// 设备无可用地址、尚未配对或 QUIC 拨号失败时返回 [`NodeError`]。
     pub async fn connect_device(&self, device_id: &str) -> Result<(), NodeError> {
-        let target = self
+        if let Some(target) = self
             .discovery
             .peers()
             .into_iter()
             .find(|p| p.device_id == device_id)
-            .ok_or_else(|| NodeError::InvalidArgument("设备当前不在线或未被发现".to_owned()))?;
-        if !self.identity.is_trusted(&target.fingerprint) {
-            return Err(NodeError::InvalidArgument("设备尚未配对".to_owned()));
+        {
+            if !self.identity.is_trusted(&target.fingerprint) {
+                return Err(NodeError::InvalidArgument("设备尚未配对".to_owned()));
+            }
+            self.sessions
+                .connect(&target.host, target.port, None)
+                .await?;
+            self.after_connect_sync();
+            return Ok(());
         }
-        self.sessions
-            .connect(&target.host, target.port, None)
-            .await?;
+
+        let trusted = self
+            .identity
+            .trusted_list()
+            .into_iter()
+            .find(|t| t.device_id == device_id)
+            .ok_or_else(|| NodeError::InvalidArgument("设备尚未配对".to_owned()))?;
+        let (Some(host), Some(port)) = (trusted.last_host, trusted.last_port) else {
+            return Err(NodeError::InvalidArgument(
+                "设备当前不在线或尚未记录直连地址".to_owned(),
+            ));
+        };
+        self.sessions.connect(&host, port, None).await?;
+        self.after_connect_sync();
+        Ok(())
+    }
+
+    fn after_connect_sync(&self) {
         self.sync_member_screens();
         let snap = self
             .layout
@@ -498,7 +639,6 @@ impl Node {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .sync_snapshot();
         self.sessions.broadcast_layout(&snap);
-        Ok(())
     }
 
     /// 返回当前屏幕布局快照。
@@ -1155,12 +1295,9 @@ impl Node {
     }
 
     async fn try_auto_connect(&self) {
-        let connected: HashSet<String> = self.sessions.connected_ids().into_iter().collect();
+        let mut connected: HashSet<String> = self.sessions.connected_ids().into_iter().collect();
         for peer in self.discovery.peers() {
-            if connected.contains(&peer.device_id) {
-                continue;
-            }
-            if !self.identity.is_trusted(&peer.fingerprint) {
+            if connected.contains(&peer.device_id) || !self.identity.is_trusted(&peer.fingerprint) {
                 continue;
             }
             if self
@@ -1169,13 +1306,20 @@ impl Node {
                 .await
                 .is_ok()
             {
-                self.sync_member_screens();
-                let snap = self
-                    .layout
-                    .read()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .sync_snapshot();
-                self.sessions.broadcast_layout(&snap);
+                connected.insert(peer.device_id.clone());
+                self.after_connect_sync();
+            }
+        }
+        for trusted in self.identity.trusted_list() {
+            if connected.contains(&trusted.device_id) {
+                continue;
+            }
+            let (Some(host), Some(port)) = (trusted.last_host, trusted.last_port) else {
+                continue;
+            };
+            if self.sessions.connect(&host, port, None).await.is_ok() {
+                connected.insert(trusted.device_id);
+                self.after_connect_sync();
             }
         }
     }

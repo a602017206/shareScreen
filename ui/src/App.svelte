@@ -6,6 +6,7 @@
   import { onMount } from 'svelte'
   import { normalizeLocale, translate } from './lib/i18n'
   import {
+    adjustRemoteDesktop,
     beginPairing,
     cancelPairing,
     claimController,
@@ -21,23 +22,31 @@
     getLayout,
     getLocale,
     getPlatformStatus,
+    getRemoteStatus,
     getTransferSettings,
     handoffController,
+    hasScreenCapturePermission,
     listDevices,
     listTransfers,
     onClusterChanged,
     onNativeFileDrop,
+    pairDirect,
     pairWithDevice,
     pickDownloadDir,
     pickFilesForTransfer,
     promptInputPermission,
+    requestScreenCapturePermission,
     revealTransferFile,
     sendFilesToDevice,
+    sendRemoteInput,
     setClaimHotkey,
+    setClipboardSync,
     setConflictPolicy,
     setFocusPolicy,
     setLayoutNeighbor,
     setLocale,
+    startRemoteDesktop,
+    stopRemoteDesktop,
   } from './lib/ipc'
   import type {
     AppInfo,
@@ -49,6 +58,9 @@
     LayoutMap,
     Locale,
     PlatformStatus,
+    RemoteDesktopStatus,
+    RemoteInputEvent,
+    RemoteQualityPreset,
     Side,
     Tab,
     TransferProgress,
@@ -58,6 +70,7 @@
   import DevicesPage from './pages/DevicesPage.svelte'
   import LayoutPage from './pages/LayoutPage.svelte'
   import TransfersPage from './pages/TransfersPage.svelte'
+  import RemoteDesktopPage from './pages/RemoteDesktopPage.svelte'
   import SettingsPage from './pages/SettingsPage.svelte'
 
   let tab = $state<Tab>('overview')
@@ -108,24 +121,52 @@
   })
   let transferTargetId = $state('')
   let diagSavedPath = $state('')
+  let remotePeerId = $state('')
+  let hasCapturePermission = $state(true)
+  let remoteStatus = $state<RemoteDesktopStatus>({
+    active: false,
+    peerId: '',
+    peerName: '',
+    displayId: 0,
+    displays: [],
+    width: 0,
+    height: 0,
+    fps: 0,
+    quality: 0,
+    preset: 'auto',
+    kbps: 0,
+    rttMs: 0,
+    clipboardSync: true,
+  })
 
   const t = (key: string): string => translate(locale, key)
 
   async function refreshCluster(): Promise<void> {
     try {
-      const [nextCluster, nextDevices, nextLayout, nextTransfers, nextTxSettings] =
-        await Promise.all([
-          getClusterStatus(),
-          listDevices(),
-          getLayout(),
-          listTransfers(),
-          getTransferSettings(),
-        ])
+      const [
+        nextCluster,
+        nextDevices,
+        nextLayout,
+        nextTransfers,
+        nextTxSettings,
+        nextRemote,
+        nextCapPerm,
+      ] = await Promise.all([
+        getClusterStatus(),
+        listDevices(),
+        getLayout(),
+        listTransfers(),
+        getTransferSettings(),
+        getRemoteStatus(),
+        hasScreenCapturePermission(),
+      ])
       cluster = nextCluster
       devices = nextDevices
       layoutMap = nextLayout
       transfers = nextTransfers
       transferSettings = nextTxSettings
+      remoteStatus = nextRemote
+      hasCapturePermission = nextCapPerm
       if (!transferTargetId) {
         const firstConnected = nextDevices.find((d) => !d.isSelf && d.connected)
         if (firstConnected) {
@@ -197,6 +238,80 @@
     } finally {
       busy = false
     }
+  }
+
+  async function handlePairDirect(host: string, port: number, code: string): Promise<boolean> {
+    busy = true
+    try {
+      await pairDirect(host, port, code)
+      await refreshCluster()
+      return true
+    } catch (err) {
+      errorMsg = formatIpcError(err)
+      return false
+    } finally {
+      busy = false
+    }
+  }
+
+  async function handleStartRemote(
+    peerId: string,
+    displayId: number | null,
+    preset: RemoteQualityPreset,
+  ): Promise<void> {
+    busy = true
+    try {
+      remoteStatus = await startRemoteDesktop(peerId, displayId, preset)
+      errorMsg = ''
+    } catch (err) {
+      errorMsg = formatIpcError(err)
+    } finally {
+      busy = false
+    }
+  }
+
+  async function handleAdjustRemote(
+    displayId: number | null,
+    preset: RemoteQualityPreset | null,
+  ): Promise<void> {
+    try {
+      remoteStatus = await adjustRemoteDesktop(displayId, preset)
+      errorMsg = ''
+    } catch (err) {
+      errorMsg = formatIpcError(err)
+    }
+  }
+
+  async function handleStopRemote(): Promise<void> {
+    busy = true
+    try {
+      remoteStatus = await stopRemoteDesktop()
+      errorMsg = ''
+    } catch (err) {
+      errorMsg = formatIpcError(err)
+    } finally {
+      busy = false
+    }
+  }
+
+  async function handleSendRemoteInput(event: RemoteInputEvent): Promise<void> {
+    try {
+      await sendRemoteInput(event)
+    } catch {
+      // Ignore transient input drop during disconnect
+    }
+  }
+
+  async function handleToggleClipboard(enabled: boolean): Promise<void> {
+    try {
+      remoteStatus = await setClipboardSync(enabled)
+    } catch (err) {
+      errorMsg = formatIpcError(err)
+    }
+  }
+
+  async function handleRequestCapturePermission(): Promise<void> {
+    hasCapturePermission = await requestScreenCapturePermission()
   }
 
   async function handleSetLayout(neighborId: string, side: Side): Promise<void> {
@@ -460,6 +575,9 @@
       <button class={tab === 'transfers' ? 'active' : ''} onclick={() => (tab = 'transfers')}>
         {t('nav.transfers')}
       </button>
+      <button class={tab === 'remote' ? 'active' : ''} onclick={() => (tab = 'remote')}>
+        {t('nav.remote')}
+      </button>
       <button class={tab === 'settings' ? 'active' : ''} onclick={() => (tab = 'settings')}>
         {t('nav.settings')}
       </button>
@@ -489,8 +607,13 @@
           onBeginPair={() => void handleBeginPair()}
           onCancelPair={() => void handleCancelPair()}
           onPairDevice={handlePairDevice}
+          onPairDirect={handlePairDirect}
           onConnectDevice={(id) => void handleConnectDevice(id)}
           onHandoffController={(id) => void handleHandoffController(id)}
+          onOpenRemote={(id) => {
+            remotePeerId = id
+            tab = 'remote'
+          }}
         />
       {:else if tab === 'layout'}
         <LayoutPage
@@ -521,6 +644,23 @@
           onPickDownloadDir={() => void handlePickDownloadDir()}
           onChangeConflictPolicy={(policy) => void handleChangeConflictPolicy(policy)}
           onRevealFile={(id) => void handleRevealFile(id)}
+        />
+      {:else if tab === 'remote'}
+        <RemoteDesktopPage
+          {t}
+          {devices}
+          {remoteStatus}
+          selectedPeerId={remotePeerId}
+          {hasCapturePermission}
+          {busy}
+          {errorMsg}
+          onSelectPeer={(id) => (remotePeerId = id)}
+          onStart={(id, disp, preset) => void handleStartRemote(id, disp, preset)}
+          onAdjust={(disp, preset) => void handleAdjustRemote(disp, preset)}
+          onStop={() => void handleStopRemote()}
+          onSendInput={(ev) => void handleSendRemoteInput(ev)}
+          onToggleClipboard={(enabled) => void handleToggleClipboard(enabled)}
+          onRequestPermission={() => void handleRequestCapturePermission()}
         />
       {:else}
         <SettingsPage

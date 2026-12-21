@@ -48,6 +48,12 @@ pub struct TrustedPeer {
     pub name: String,
     /// 对端证书 SHA-256 指纹（小写十六进制）。
     pub fingerprint: String,
+    /// 最近一次成功连接的主机地址（IP 或 Tailscale MagicDNS 主机名）。
+    #[serde(default)]
+    pub last_host: Option<String>,
+    /// 最近一次成功连接的 QUIC 端口。
+    #[serde(default)]
+    pub last_port: Option<u16>,
 }
 
 /// 设备身份与已信任列表存储。
@@ -149,21 +155,63 @@ impl IdentityStore {
         guard.contains_key(fingerprint)
     }
 
-    /// 持久化一条新的信任设备记录。
+    /// 持久化一条新的信任设备记录（若已存在则保留既有 `last_host`/`last_port` 除非新值已设置）。
     ///
     /// # Errors
     /// 写入 `trusted.json` 失败时返回 [`NetError`]。
-    pub fn trust(&self, peer: TrustedPeer) -> Result<(), NetError> {
+    pub fn trust(&self, mut peer: TrustedPeer) -> Result<(), NetError> {
         let list: Vec<TrustedPeer> = {
             let mut guard = self
                 .trusted
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(prev) = guard.get(&peer.fingerprint) {
+                if peer.last_host.is_none() {
+                    peer.last_host.clone_from(&prev.last_host);
+                }
+                if peer.last_port.is_none() {
+                    peer.last_port = prev.last_port;
+                }
+            }
             guard.insert(peer.fingerprint.clone(), peer);
             guard.values().cloned().collect()
         };
         let path = self.dir.join("trusted.json");
         fs::write(path, serde_json::to_string_pretty(&list)?)?;
+        Ok(())
+    }
+
+    /// 更新已信任设备最近一次可达的主机地址与端口（用于 Tailscale / 手动直连断线重连）。
+    ///
+    /// # Errors
+    /// 写入 `trusted.json` 失败时返回 [`NetError`]。
+    pub fn update_endpoint(
+        &self,
+        fingerprint: &str,
+        host: &str,
+        port: u16,
+    ) -> Result<(), NetError> {
+        let trimmed = host.trim();
+        if trimmed.is_empty() || port == 0 {
+            return Ok(());
+        }
+        let list: Option<Vec<TrustedPeer>> = {
+            let mut guard = self
+                .trusted
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(entry) = guard.get_mut(fingerprint) {
+                entry.last_host = Some(trimmed.to_owned());
+                entry.last_port = Some(port);
+                Some(guard.values().cloned().collect())
+            } else {
+                None
+            }
+        };
+        if let Some(list) = list {
+            let path = self.dir.join("trusted.json");
+            fs::write(path, serde_json::to_string_pretty(&list)?)?;
+        }
         Ok(())
     }
 
@@ -398,6 +446,8 @@ mod tests {
                 device_id: "peer-1".to_owned(),
                 name: "WinB".to_owned(),
                 fingerprint: "abcd".to_owned(),
+                last_host: Some("100.64.0.2".to_owned()),
+                last_port: Some(17890),
             })
             .expect("trust peer");
 

@@ -460,3 +460,83 @@ input {
     align-items: flex-start;
   }
 }
+
+.direct-pair-box {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.2);
+}
+.direct-pair-box h3 {
+  margin: 0 0 0.25rem;
+  font-size: 0.95rem;
+}
+.direct-pair-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: flex-end;
+  margin-top: 0.5rem;
+}
+.direct-pair-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  flex: 1 1 180px;
+}
+.direct-pair-form .port-field {
+  flex: 0 1 90px;
+}
+.direct-pair-form .code-field {
+  flex: 0 1 110px;
+}
+.inline-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+.remote-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: flex-end;
+  margin-bottom: 0.75rem;
+}
+.remote-toolbar label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.remote-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.9rem;
+  font-size: 0.82rem;
+  color: #94a3b8;
+  margin-bottom: 0.5rem;
+}
+.remote-stage {
+  background: #0b1120;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 10px;
+  min-height: 360px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.remote-stage canvas {
+  width: 100%;
+  height: auto;
+  max-height: 72vh;
+  display: block;
+  outline: none;
+  cursor: crosshair;
+}
+.remote-placeholder {
+  color: #94a3b8;
+  font-size: 0.9rem;
+  padding: 2rem;
+  text-align: center;
+}

@@ -47,6 +47,22 @@ pub async fn pair_with_device(
         .map_err(UiError::from)
 }
 
+/// 手动输入 IP / Tailscale MagicDNS 主机名与端口直连配对。
+///
+/// # Errors
+/// 地址无效、配对码错误或 QUIC 连接失败时返回 [`UiError`]。
+#[tauri::command]
+pub async fn pair_direct(
+    node: State<'_, Arc<Node>>,
+    host: String,
+    port: u16,
+    code: String,
+) -> Result<String, UiError> {
+    node.pair_direct(&host, port, &code)
+        .await
+        .map_err(UiError::from)
+}
+
 /// 连接已配对信任的在线设备。
 ///
 /// # Errors

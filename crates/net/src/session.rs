@@ -12,6 +12,7 @@ use rustls::pki_types::CertificateDer;
 use sharescreen_core::ClusterState;
 use sharescreen_proto::frame::{FRAME_HEADER_LEN, decode_header, decode_payload, encode_frame};
 use sharescreen_proto::input::InputEvent;
+use sharescreen_proto::remote::{MAX_REMOTE_FRAME_BYTES, RemoteFrame, decode_remote_frame};
 use sharescreen_proto::transfer::{ConflictPolicy, TransferProgress};
 use sharescreen_proto::{
     ControlMessage, DEFAULT_PORT, DisplayInfo, LayoutSnapshot, MemberInfo, PROTOCOL_MAJOR_VERSION,
@@ -40,6 +41,12 @@ pub type LayoutSyncHandler = Arc<dyn Fn(LayoutSnapshot) + Send + Sync>;
 
 /// 入站文件传输流接收回调类型。
 pub type FileStreamHandler = Arc<dyn Fn(String, SendStream, RecvStream) + Send + Sync>;
+
+/// 远程桌面与剪贴板控制消息回调类型。
+pub type RemoteControlHandler = Arc<dyn Fn(String, ControlMessage) + Send + Sync>;
+
+/// 远程桌面视频帧接收回调类型。
+pub type RemoteFrameHandler = Arc<dyn Fn(String, RemoteFrame) + Send + Sync>;
 
 /// 配对码默认有效期（秒）。
 const PAIRING_TTL_SECS: u64 = 60;
@@ -100,6 +107,8 @@ pub struct SessionManager {
     on_input: RwLock<Option<InputHandler>>,
     on_layout: RwLock<Option<LayoutSyncHandler>>,
     on_file: RwLock<Option<FileStreamHandler>>,
+    on_remote_control: RwLock<Option<RemoteControlHandler>>,
+    on_remote_frame: RwLock<Option<RemoteFrameHandler>>,
     shutdown: CancellationToken,
 }
 
@@ -160,6 +169,8 @@ impl SessionManager {
             on_input: RwLock::new(None),
             on_layout: RwLock::new(None),
             on_file: RwLock::new(None),
+            on_remote_control: RwLock::new(None),
+            on_remote_frame: RwLock::new(None),
             shutdown: CancellationToken::new(),
         });
 
@@ -197,6 +208,104 @@ impl SessionManager {
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         *guard = Some(handler);
+    }
+
+    /// 注册远程桌面与剪贴板控制消息回调。
+    pub fn set_remote_control_handler(&self, handler: RemoteControlHandler) {
+        let mut guard = self
+            .on_remote_control
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *guard = Some(handler);
+    }
+
+    /// 注册远程桌面视频帧接收回调。
+    pub fn set_remote_frame_handler(&self, handler: RemoteFrameHandler) {
+        let mut guard = self
+            .on_remote_frame
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *guard = Some(handler);
+    }
+
+    /// 向指定在线对端发送控制消息（用于远程桌面启停与输入回传）。
+    ///
+    /// # Errors
+    /// 对端未连接或控制队列已满时返回 [`NetError`]。
+    pub fn send_control_to(&self, device_id: &str, msg: ControlMessage) -> Result<(), NetError> {
+        let tx = {
+            let guard = self
+                .sessions
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            guard
+                .get(device_id)
+                .map(|p| p.control_tx.clone())
+                .ok_or_else(|| NetError::Protocol(format!("设备「{device_id}」未连接")))?
+        };
+        tx.try_send(msg)
+            .map_err(|_| NetError::Protocol("控制消息发送队列已满".to_owned()))
+    }
+
+    /// 向所有已连接可信设备广播剪贴板文本同步。
+    pub fn broadcast_clipboard(&self, seq: u64, text: &str) {
+        let txs: Vec<mpsc::Sender<ControlMessage>> = {
+            let guard = self
+                .sessions
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            guard
+                .values()
+                .filter(|p| self.identity.is_trusted(&p.trusted_fp))
+                .map(|p| p.control_tx.clone())
+                .collect()
+        };
+        for tx in txs {
+            let _ = tx.try_send(ControlMessage::ClipboardSync {
+                seq,
+                text: text.to_owned(),
+            });
+        }
+    }
+
+    /// 查询指定在线对端当前的 QUIC 链路 RTT（毫秒）。
+    #[must_use]
+    pub fn peer_rtt_ms(&self, device_id: &str) -> Option<u32> {
+        let guard = self
+            .sessions
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard
+            .get(device_id)
+            .map(|p| u32::try_from(p.conn.rtt().as_millis()).unwrap_or(u32::MAX))
+    }
+
+    /// 打开一条发往对端的 `StreamKind::RemoteDesktop` 单向视频流。
+    ///
+    /// # Errors
+    /// 对端未连接、未信任或打开 QUIC 流失败时返回 [`NetError`]。
+    pub async fn open_remote_stream(&self, device_id: &str) -> Result<SendStream, NetError> {
+        let conn = {
+            let guard = self
+                .sessions
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let peer = guard
+                .get(device_id)
+                .ok_or_else(|| NetError::Protocol(format!("设备「{device_id}」未连接")))?;
+            if !self.identity.is_trusted(&peer.trusted_fp) {
+                return Err(NetError::Protocol("对端尚未完成配对信任".to_owned()));
+            }
+            peer.conn.clone()
+        };
+        let mut send = conn
+            .open_uni()
+            .await
+            .map_err(|e| NetError::Quic(format!("打开远程桌面视频流失败: {e}")))?;
+        send.write_all(&[StreamKind::RemoteDesktop.to_byte()])
+            .await
+            .map_err(|e| NetError::Quic(format!("写入远程桌面流类型失败: {e}")))?;
+        Ok(send)
     }
 
     /// 在独立 QUIC `StreamKind::File` 双向流上向已信任设备发送单个文件（不阻塞键鼠通道）。
@@ -367,10 +476,21 @@ impl SessionManager {
         port: u16,
         pair_code: Option<&str>,
     ) -> Result<String, NetError> {
-        let ip: IpAddr = host
-            .parse()
-            .map_err(|_| NetError::Protocol(format!("无效对端地址: {host}")))?;
-        let addr = SocketAddr::new(ip, port);
+        let trimmed_host = host.trim();
+        let addr = if let Ok(ip) = trimmed_host.parse::<IpAddr>() {
+            SocketAddr::new(ip, port)
+        } else {
+            let mut resolved: Vec<SocketAddr> = tokio::net::lookup_host((trimmed_host, port))
+                .await
+                .map_err(|_| NetError::Protocol(format!("无法解析对端地址: {trimmed_host}")))?
+                .collect();
+            // 优先使用 IPv4（兼容 Tailscale 100.x.y.z 与局域网），无 IPv4 时回退到首个可用地址。
+            resolved.sort_by_key(|a| u8::from(!a.is_ipv4()));
+            resolved
+                .into_iter()
+                .next()
+                .ok_or_else(|| NetError::Protocol(format!("无法解析对端地址: {trimmed_host}")))?
+        };
 
         let connecting = self
             .endpoint
@@ -401,6 +521,9 @@ impl SessionManager {
             ));
         }
 
+        let _ = self
+            .identity
+            .update_endpoint(&peer.fingerprint, trimmed_host, port);
         let device_id = peer.device_id.clone();
         self.register_and_spawn(peer, conn, send, recv, true);
         Ok(device_id)
@@ -550,6 +673,8 @@ impl SessionManager {
                     device_id: peer.device_id.clone(),
                     name: peer.name.clone(),
                     fingerprint: peer.fingerprint.clone(),
+                    last_host: None,
+                    last_port: None,
                 })?;
                 Ok(())
             }
@@ -726,6 +851,8 @@ impl SessionManager {
                         device_id: device_id.to_owned(),
                         name: peer_name.to_owned(),
                         fingerprint: peer_fp.to_owned(),
+                        last_host: None,
+                        last_port: None,
                     })?;
                     let sync = {
                         let cluster = self
@@ -808,6 +935,25 @@ impl SessionManager {
                     ts_unix_secs: now_unix_secs(),
                 });
             }
+            ControlMessage::RemoteStart { .. }
+            | ControlMessage::RemoteAdjust { .. }
+            | ControlMessage::RemoteStop
+            | ControlMessage::RemoteInput(_)
+            | ControlMessage::ClipboardSync { .. } => {
+                if !self.identity.is_trusted(peer_fp) {
+                    return Err(NetError::Protocol(
+                        "拒绝未信任设备的远程桌面/剪贴板消息".to_owned(),
+                    ));
+                }
+                let handler = self
+                    .on_remote_control
+                    .read()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone();
+                if let Some(cb) = handler {
+                    cb(device_id.to_owned(), msg);
+                }
+            }
             ControlMessage::HeartbeatAck { .. }
             | ControlMessage::Hello { .. }
             | ControlMessage::PairResponse { .. }
@@ -888,18 +1034,32 @@ impl SessionManager {
                     if recv.read_exact(&mut kind).await.is_err() {
                         continue;
                     }
-                    if StreamKind::from_byte(kind[0]) == Some(StreamKind::Input) {
-                        if !self.identity.is_trusted(&peer_fp) {
-                            warn!(device_id = %device_id, "拒绝未信任设备的输入流");
-                            continue;
+                    match StreamKind::from_byte(kind[0]) {
+                        Some(StreamKind::Input) => {
+                            if !self.identity.is_trusted(&peer_fp) {
+                                warn!(device_id = %device_id, "拒绝未信任设备的输入流");
+                                continue;
+                            }
+                            let mgr = self.clone();
+                            let from_id = device_id.clone();
+                            tokio::spawn(async move {
+                                mgr.read_input_stream(from_id, recv).await;
+                            });
                         }
-                        let mgr = self.clone();
-                        let from_id = device_id.clone();
-                        tokio::spawn(async move {
-                            mgr.read_input_stream(from_id, recv).await;
-                        });
-                    } else {
-                        debug!(stream_kind = kind[0], "忽略未知单向流类型");
+                        Some(StreamKind::RemoteDesktop) => {
+                            if !self.identity.is_trusted(&peer_fp) {
+                                warn!(device_id = %device_id, "拒绝未信任设备的远程桌面视频流");
+                                continue;
+                            }
+                            let mgr = self.clone();
+                            let from_id = device_id.clone();
+                            tokio::spawn(async move {
+                                mgr.read_remote_stream(from_id, recv).await;
+                            });
+                        }
+                        _ => {
+                            debug!(stream_kind = kind[0], "忽略未知单向流类型");
+                        }
                     }
                 }
             }
@@ -929,6 +1089,34 @@ impl SessionManager {
                 .clone();
             if let Some(cb) = handler {
                 cb(from_id.clone(), ev);
+            }
+        }
+    }
+
+    async fn read_remote_stream(self: Arc<Self>, from_id: String, mut recv: RecvStream) {
+        loop {
+            let mut len_buf = [0u8; 4];
+            if recv.read_exact(&mut len_buf).await.is_err() {
+                break;
+            }
+            let body_len = u32::from_be_bytes(len_buf) as usize;
+            if body_len == 0 || body_len > MAX_REMOTE_FRAME_BYTES {
+                break;
+            }
+            let mut body = vec![0u8; body_len];
+            if recv.read_exact(&mut body).await.is_err() {
+                break;
+            }
+            let Ok(frame) = decode_remote_frame(&body) else {
+                continue;
+            };
+            let handler = self
+                .on_remote_frame
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
+            if let Some(cb) = handler {
+                cb(from_id.clone(), frame);
             }
         }
     }
