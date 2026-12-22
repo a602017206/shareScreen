@@ -53,6 +53,8 @@
   let preset = $state<RemoteQualityPreset>('auto')
   let liveStats = $state({ width: 0, height: 0, quality: 0, kbps: 0, rttMs: 0 })
   let lastMoveSentAt = 0
+  let rendering = false
+  let pendingFrame: RemoteFrameUi | null = null
 
   let connectedPeers = $derived(devices.filter((d) => !d.isSelf && d.connected))
 
@@ -169,13 +171,20 @@
     })
   }
 
+  function scaleWheelDelta(raw: number): number {
+    if (raw === 0) return 0
+    const scaled = Math.round(-raw / 20)
+    if (scaled !== 0) return scaled
+    return raw > 0 ? -1 : 1
+  }
+
   function handleWheel(ev: WheelEvent): void {
     if (!remoteStatus.active) return
     ev.preventDefault()
     onSendInput({
       Wheel: {
-        delta_x: Math.round(-ev.deltaX / 20),
-        delta_y: Math.round(-ev.deltaY / 20),
+        delta_x: scaleWheelDelta(ev.deltaX),
+        delta_y: scaleWheelDelta(ev.deltaY),
       },
     })
   }
@@ -199,7 +208,7 @@
 
   let unlistenFrame: (() => void) | null = null
 
-  async function renderFrame(frame: RemoteFrameUi): Promise<void> {
+  async function drawFrame(frame: RemoteFrameUi): Promise<void> {
     liveStats = {
       width: frame.width,
       height: frame.height,
@@ -215,15 +224,36 @@
     }
     const blob = new Blob([bytes], { type: 'image/jpeg' })
     const bitmap = await createImageBitmap(blob)
-    if (canvasEl.width !== frame.width || canvasEl.height !== frame.height) {
-      canvasEl.width = frame.width
-      canvasEl.height = frame.height
+    try {
+      if (canvasEl && (canvasEl.width !== frame.width || canvasEl.height !== frame.height)) {
+        canvasEl.width = frame.width
+        canvasEl.height = frame.height
+      }
+      const ctx = canvasEl?.getContext('2d')
+      if (ctx && canvasEl) {
+        ctx.drawImage(bitmap, 0, 0, canvasEl.width, canvasEl.height)
+      }
+    } finally {
+      bitmap.close()
     }
-    const ctx = canvasEl.getContext('2d')
-    if (ctx) {
-      ctx.drawImage(bitmap, 0, 0, canvasEl.width, canvasEl.height)
+  }
+
+  async function renderFrame(frame: RemoteFrameUi): Promise<void> {
+    if (rendering) {
+      pendingFrame = frame
+      return
     }
-    bitmap.close()
+    rendering = true
+    let current: RemoteFrameUi | null = frame
+    try {
+      while (current) {
+        await drawFrame(current)
+        current = pendingFrame
+        pendingFrame = null
+      }
+    } finally {
+      rendering = false
+    }
   }
 
   onMount(async () => {
